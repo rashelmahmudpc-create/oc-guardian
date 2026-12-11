@@ -12,8 +12,8 @@ jobs:
       - name: send check message
         env:
           OH_KEY: ${{ secrets.OH_KEY }}
-          CONV: 97458e193bb54ddb8c3cf7a8d245143b
-          SANDBOX: 3VgB9yOFV8oQhJA49MYK5n
+          CONV: ${{ secrets.CONV }}
+          SANDBOX: ${{ secrets.SANDBOX }}
         run: |
           set -u
           API=https://app.all-hands.dev
