@@ -1,0 +1,63 @@
+name: guardian
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+concurrency: guardian
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: send check message
+        env:
+          OH_KEY: ${{ secrets.OH_KEY }}
+          CONV: 97458e193bb54ddb8c3cf7a8d245143b
+          SANDBOX: 3VgB9yOFV8oQhJA49MYK5n
+        run: |
+          set -u
+          API=https://app.all-hands.dev
+          AUTH="Authorization: Bearer $OH_KEY"
+          MSG='{"role":"user","content":[{"type":"text","text":"⏰ স্বয়ংক্রিয় চেক (গার্ডিয়ান): গেটওয়ে ঠিক আছে কিনা দেখো — curl -s -m 5 http://127.0.0.1:12000/health\n- ঠিক থাকলে শুধু ✅ ok লিখে থামো, আর কিছু কোরো না।\n- খারাপ থাকলে /workspace/.oc2/healthfix.sh চালাও (কোনো ফাইল মুছবে না), তারপর সেশন ও ইভেন্ট সংখ্যা যাচাই করে সংক্ষেপে জানাও।"}],"run":true}'
+
+          st=$(curl -s -H "$AUTH" "$API/api/v1/sandboxes/search?limit=50" | jq -r --arg id "$SANDBOX" '.items[]? | select(.id==$id) | .status')
+          echo "sandbox status: ${st:-unknown}"
+          if [ "${st:-}" != "RUNNING" ]; then
+            curl -s -X POST -H "$AUTH" "$API/api/v1/sandboxes/$SANDBOX/resume" >/dev/null || true
+            for i in $(seq 1 12); do sleep 10; st=$(curl -s -H "$AUTH" "$API/api/v1/sandboxes/search?limit=50" | jq -r --arg id "$SANDBOX" '.items[]? | select(.id==$id) | .status'); [ "$st" = "RUNNING" ] && break; done
+            echo "after resume: ${st:-unknown}"
+          fi
+
+          info=$(curl -s -H "$AUTH" "$API/api/v1/app-conversations?ids=$CONV")
+          base=$(echo "$info" | jq -r '.[0].conversation_url // ""' | sed 's#/api/conversations/.*##')
+          key=$(echo "$info" | jq -r '.[0].session_api_key // ""')
+          echo "agent=$base"
+
+          post() {
+            curl -s -o /tmp/out -w "%{http_code}" -X POST "$1/api/conversations/$CONV/events" \
+              -H "X-Session-API-Key: $2" -H "Content-Type: application/json" -d "$MSG"
+          }
+
+          code=$(post "$base" "$key" 2>/dev/null || echo 000)
+          echo "post=$code"
+          if [ "$code" != "200" ] && [ "$code" != "201" ]; then
+            echo "retrying with a fresh conversation"
+            task=$(curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
+              -d "{\"sandbox_id\":\"$SANDBOX\"}" "$API/api/v1/app-conversations")
+            tid=$(echo "$task" | jq -r '.id // ""')
+            for i in $(seq 1 20); do
+              sleep 6
+              t=$(curl -s -H "$AUTH" "$API/api/v1/app-conversations/start-tasks?ids=$tid")
+              status=$(echo "$t" | jq -r '.[0].status // ""')
+              [ "$status" = "READY" ] && break
+            done
+            CONV=$(echo "$t" | jq -r '.[0].app_conversation_id // ""')
+            echo "new conversation: $CONV"
+            info=$(curl -s -H "$AUTH" "$API/api/v1/app-conversations?ids=$CONV")
+            base=$(echo "$info" | jq -r '.[0].conversation_url // ""' | sed 's#/api/conversations/.*##')
+            key=$(echo "$info" | jq -r '.[0].session_api_key // ""')
+            code=$(post "$base" "$key" 2>/dev/null || echo 000)
+            echo "post2=$code"
+          fi
+          cat /tmp/out 2>/dev/null | head -c 400
+          [ "$code" = "200" ] || [ "$code" = "201" ]
