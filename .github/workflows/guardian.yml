@@ -18,7 +18,7 @@ jobs:
           set -u
           API=https://app.all-hands.dev
           AUTH="Authorization: Bearer $OH_KEY"
-          MSG='{"role":"user","content":[{"type":"text","text":"⏰ স্বয়ংক্রিয় চেক (গার্ডিয়ান): গেটওয়ে ঠিক আছে কিনা দেখো — curl -s -m 5 http://127.0.0.1:12000/health\n- ঠিক থাকলে শুধু ✅ ok লিখে থামো, আর কিছু কোরো না।\n- খারাপ থাকলে /workspace/.oc2/healthfix.sh চালাও (কোনো ফাইল মুছবে না), তারপর সেশন ও ইভেন্ট সংখ্যা যাচাই করে সংক্ষেপে জানাও।"}],"run":true}'
+          MSG='{"role":"user","content":[{"type":"text","text":"⏰ স্বয়ংক্রিয় চেক (গার্ডিয়ান): আগে /workspace/.oc2/boot.sh চালাও (symlink+gateway+watchdog ঠিক করে, কোনো ফাইল মুছবে না), তারপর curl -s -m 5 http://127.0.0.1:12000/health দেখো।\n- live থাকলে শুধু ✅ ok লিখে থামো।\n- না হলে সংক্ষেপে কারণ জানাও।"}],"run":true}'
 
           st=$(curl -s -H "$AUTH" "$API/api/v1/sandboxes/search?limit=50" | jq -r --arg id "$SANDBOX" '.items[]? | select(.id==$id) | .status')
           echo "sandbox status: ${st:-unknown}"
